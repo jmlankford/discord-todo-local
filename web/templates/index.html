@@ -25,50 +25,77 @@
   {% endwith %}
 
   {% if load_error %}
-    <p class="banner error">Couldn't load lists from Discord: {{ load_error }}</p>
+    <p class="banner error">Couldn't load tasks from the server: {{ load_error }}</p>
   {% endif %}
 
+  {% macro owner_options(selected) -%}
+    {% for o in owners %}<option value="{{ o }}"{% if o == selected %} selected{% endif %}>{{ display[o] }}</option>{% endfor %}
+  {%- endmacro %}
+
   <main>
-    {% for user in users %}
-      {% set info = (lists or {}).get(user) %}
+    {% for owner in owners %}
+      {% set tasks = (groups or {}).get(owner, []) %}
       <section class="card">
-        <h2>{{ user }}</h2>
+        <h2>{{ display[owner] }} <span class="count">{{ tasks|length }}</span></h2>
 
-        {% if info and info.error %}
-          <p class="banner error">Error reading {{ user }}'s thread: {{ info.error }}</p>
-        {% endif %}
-
-        {% if info and info.tasks %}
+        {% if tasks %}
           <ol class="tasks">
-            {% for task in info.tasks %}
+            {% for task in tasks %}
               <li>
-                <span class="task-text">{{ task }}</span>
-                <form method="post" action="{{ url_for('delete_task') }}"
-                      class="delete-form"
-                      onsubmit="return confirm('Delete this task for {{ user }}?\n\n{{ task|e }}');">
-                  <input type="hidden" name="user" value="{{ user }}">
-                  <input type="hidden" name="text" value="{{ task }}">
-                  <button type="submit" class="del" aria-label="Delete task">✕</button>
-                </form>
+                <span class="task-text">{{ task.text }}</span>
+                <span class="actions">
+                  <form method="post" action="{{ url_for('complete_task') }}" class="inline">
+                    <input type="hidden" name="id" value="{{ task.id }}">
+                    <button type="submit" class="act ok" aria-label="Complete task" title="Complete">✓</button>
+                  </form>
+                  <details class="edit">
+                    <summary class="act" title="Edit" aria-label="Edit task">✎</summary>
+                    <form method="post" action="{{ url_for('edit_task') }}" class="edit-form">
+                      <input type="hidden" name="id" value="{{ task.id }}">
+                      <input type="text" name="text" value="{{ task.text }}" maxlength="500" required>
+                      <label>Owner
+                        <select name="owner">{{ owner_options(task.owner) }}</select>
+                      </label>
+                      <button type="submit">Save</button>
+                    </form>
+                  </details>
+                  <form method="post" action="{{ url_for('delete_task') }}" class="inline"
+                        onsubmit="return confirm('Delete this task?\n\n{{ task.text|e }}');">
+                    <input type="hidden" name="id" value="{{ task.id }}">
+                    <button type="submit" class="act del" aria-label="Delete task" title="Delete">✕</button>
+                  </form>
+                </span>
               </li>
             {% endfor %}
           </ol>
-        {% elif info and not info.error %}
+        {% else %}
           <p class="empty">No tasks. 🎉</p>
         {% endif %}
 
         <form method="post" action="{{ url_for('add_task') }}" class="add-form">
-          <input type="hidden" name="user" value="{{ user }}">
-          <input type="text" name="text" placeholder="Add a task for {{ user }}…"
-                 aria-label="New task for {{ user }}" maxlength="500" required>
+          <input type="hidden" name="owner" value="{{ owner }}">
+          <input type="text" name="text" placeholder="Add a task for {{ display[owner] }}…"
+                 aria-label="New task for {{ display[owner] }}" maxlength="500" required>
           <button type="submit">Add</button>
         </form>
       </section>
     {% endfor %}
+
+    <section class="card admin">
+      <details>
+        <summary class="link">Admin</summary>
+        <p class="empty">Deleted tasks are kept (soft delete) and can be restored by re-adding.
+           Purge permanently removes tasks deleted more than 30 days ago.</p>
+        <form method="post" action="{{ url_for('purge') }}"
+              onsubmit="return confirm('Permanently delete all tasks that were removed over 30 days ago?');">
+          <button type="submit" class="del-btn">Purge old deleted tasks</button>
+        </form>
+      </details>
+    </section>
   </main>
 
   <footer class="foot">
-    Numbering matches the daily SMS digest. Discord is the source of truth.
+    The database is the source of truth. Numbering matches the daily digest.
   </footer>
 </body>
 </html>

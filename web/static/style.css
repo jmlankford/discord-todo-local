@@ -101,3 +101,41 @@ input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 @media (min-width: 520px) {
   ol.tasks li { padding: 6px 0; }
 }
+
+/* ── v2: counts, per-task actions, inline edit, admin ── */
+.count {
+  display: inline-block; min-width: 1.4em; text-align: center;
+  font-size: .8rem; color: var(--muted); background: var(--card-2);
+  border: 1px solid var(--border); border-radius: 999px; padding: 0 .5em; margin-left: 6px;
+}
+.actions { display: flex; align-items: center; gap: 4px; flex: none; }
+.inline { margin: 0; }
+.act {
+  background: transparent; color: var(--muted);
+  font-size: 1.05rem; line-height: 1; padding: 6px 9px; min-height: 0;
+  border: 1px solid transparent; border-radius: 8px;
+}
+.act:active { background: rgba(255,255,255,.07); }
+.act.ok { color: var(--ok); }
+.act.ok:active { background: rgba(59,165,93,.15); }
+.act.del { color: var(--danger); }
+.act.del:active { background: rgba(237,66,69,.15); }
+
+details.edit { display: inline; }
+details.edit > summary { list-style: none; cursor: pointer; display: inline-block; }
+details.edit > summary::-webkit-details-marker { display: none; }
+.edit-form {
+  display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+  margin: 8px 0 2px; width: 100%;
+  background: var(--card-2); border: 1px solid var(--border);
+  border-radius: 10px; padding: 10px;
+}
+.edit-form input[type=text] { flex: 1 1 100%; }
+.edit-form label { color: var(--muted); font-size: .9rem; display: flex; align-items: center; gap: 6px; }
+select {
+  font: inherit; color: var(--text); background: var(--card);
+  border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; min-height: 42px;
+}
+.card.admin { background: transparent; border-style: dashed; }
+.del-btn { background: var(--danger); }
+.del-btn:active { background: #c0392b; }

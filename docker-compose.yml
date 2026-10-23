@@ -2,24 +2,30 @@ version: "3.8"
 
 services:
   taskbot:
-    # Deployment note: the live Unraid stack pins this to a digest
-    # (…@sha256:5ac028bf…) rather than :latest, so redeploying the stack to change
-    # another service can't silently move the running taskbot onto a freshly built
-    # image. Deps here are unpinned `>=` on a floating base, so a rebuild is not
-    # byte-reproducible. Keep :latest here — this file is a template — but pin the
-    # digest in any stack you actually care about. See web/DEPLOY.md.
+    # Deployment note: the live Unraid stack pins this to a digest rather than
+    # :latest, so redeploying the stack to change another service can't silently
+    # move the running taskbot onto a freshly built image. Deps here are unpinned
+    # `>=` on a floating base, so a rebuild is not byte-reproducible. Keep :latest
+    # here — this file is a template — but pin the digest in the real stack.
     image: ghcr.io/jmlankford/discord-todo-local:latest
     container_name: taskbot
     restart: unless-stopped
     ports:
       - "8080:8080"          # Change the left side if 8080 is taken on your server
     volumes:
-      - /mnt/user/appdata/taskbot/data:/data   # Adjust left side to your Unraid appdata path
+      - /mnt/user/appdata/taskbot/data:/data   # holds tasks.db (the source of truth)
     environment:
-      # ── Discord ─────────────────────────────────────────────────────────────
-      DISCORD_TOKEN: "YOUR_DISCORD_BOT_TOKEN_HERE"
-      GUILD_ID: "YOUR_DISCORD_GUILD_ID_HERE"
-      CHANNEL_ID: "YOUR_DISCORD_CHANNEL_ID_HERE"
+      # ── Database (single source of truth) ────────────────────────────────────
+      DB_PATH: "/data/tasks.db"
+
+      # ── Internal CRUD API (web UI -> server) ─────────────────────────────────
+      # Shared secret; the web container sends it as X-Internal-Key. Generate with
+      # `openssl rand -hex 32`. Must match the taskbot-web value below.
+      INTERNAL_API_KEY: "SET_IN_PORTAINER_ENV"
+
+      # ── Task-bot SMS dormancy (gates ONLY the digest + reply, NOT the
+      #     voice/switchboard, MFA, alerts, or /sms/* endpoints) ────────────────
+      SMS_ENABLED: "false"
 
       # ── Twilio (core) ────────────────────────────────────────────────────────
       TWILIO_SID: "YOUR_TWILIO_ACCOUNT_SID_HERE"         # Starts with AC
@@ -44,36 +50,24 @@ services:
       # ── Server ───────────────────────────────────────────────────────────────
       BASE_URL: "https://switchboard.thebloomandrose.com"  # Your public subdomain
       PORT: "8080"
-      STATE_FILE: "/data/task_state.json"
       MFA_CODE_FILE: "/data/wave_mfa_code.txt"
       TZ: "America/New_York"
 
   # ── Web UI for managing the task lists (tasks.thebloomandrose.com) ───────────
-  # Separate container, same stack. Reuses the same Discord credentials.
-  # Reads /data read-only so its task numbering matches the digest's blocklist.
+  # Separate container, same stack. It owns NO data — it calls the server's API.
   taskbot-web:
     image: ghcr.io/jmlankford/discord-todo-local-web:latest
     container_name: taskbot-web          # NPM forwards to this exact name
     restart: unless-stopped
-
-    # NOTE: deliberately no `ports:` mapping. 8091 is NOT free — it belongs to
-    # zwave2mqtt. Rather than hunt for another free port, NPM reaches this
-    # container by name over the nginx_default network (see web/DEPLOY.md), so
-    # nothing is published on the Unraid host interface and no port can conflict.
-    volumes:
-      - /mnt/user/appdata/taskbot/data:/data:ro   # read-only: web never writes state
+    # No `ports:` and no volume: the web UI reaches `taskbot` by name over the
+    # compose network and never touches the DB file directly.
     environment:
-      # Reuse the SAME Discord values already set on the taskbot service above.
-      DISCORD_TOKEN: "YOUR_DISCORD_BOT_TOKEN_HERE"
-      GUILD_ID: "YOUR_DISCORD_GUILD_ID_HERE"
-      CHANNEL_ID: "YOUR_DISCORD_CHANNEL_ID_HERE"
-      # Web-only secrets — set these in the Portainer stack env, not in the repo.
-      APP_PASSWORD: "SET_IN_PORTAINER_ENV"        # shared login password
+      TASKBOT_API_URL: "http://taskbot:8080"      # server, by container name
+      INTERNAL_API_KEY: "SET_IN_PORTAINER_ENV"    # MUST match the taskbot value
+      APP_PASSWORD: "SET_IN_PORTAINER_ENV"        # shared login password (unchanged)
       SESSION_SECRET: "SET_IN_PORTAINER_ENV"      # random, e.g. `openssl rand -hex 32`
       PORT: "8080"                                # container-internal only
-      STATE_FILE: "/data/task_state.json"
       TZ: "America/New_York"
-
     networks:
       - default          # taskbot_default — so it can resolve `taskbot`
       - nginx_default    # NPM's network — so NPM can resolve `taskbot-web`

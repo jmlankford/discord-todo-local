@@ -7,6 +7,10 @@ app/config.json
 data/
 task_state.json
 **/task_state.json
+*.db
+*.sqlite
+# Import reports contain real task text — never commit them.
+import-report*.txt
 
 # ── Python ────────────────────────────────────────────────────────────────────
 __pycache__/

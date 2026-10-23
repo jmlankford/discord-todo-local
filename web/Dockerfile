@@ -1,5 +1,5 @@
 # Build context is the REPO ROOT (see .github workflow) so we can package the
-# exact server modules the digest uses. One source of truth, no fork.
+# shared config module from ./server. One source of truth, no fork.
 FROM python:3.11-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1
@@ -11,11 +11,11 @@ WORKDIR /app
 COPY web/requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Reuse the real server modules — copied verbatim from ./server, never edited here.
-COPY server/discord_api.py server/config.py server/taskbot.py server/state.py ./
+# Shared config (owners, API url/key) — copied verbatim from ./server.
+COPY server/config.py ./
 
 # Web-specific code
-COPY web/app.py web/auth.py web/check_permissions.py ./
+COPY web/app.py web/auth.py web/api_client.py ./
 COPY web/templates ./templates
 COPY web/static ./static
 
