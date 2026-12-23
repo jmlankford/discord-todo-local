@@ -116,6 +116,7 @@ input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
   .tasks tr.task td { padding: 2px 10px 2px 0; }
   .tasks tr.task td.col-text { grid-column: 1 / -1; padding-right: 0; }
   .tasks tr.task td.col-actions { grid-column: 3; width: auto; padding-right: 0; justify-self: end; }
+  .tasks .act { padding: 6px; }
   td.col-added::before { content: "Added "; }
   td.col-due::before { content: "Due "; }
   td.col-due.overdue::before { content: "Late "; }
