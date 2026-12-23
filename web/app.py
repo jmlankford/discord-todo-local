@@ -2,8 +2,8 @@
 TaskBot v2 — Web UI
 ===================
 The primary interface. Lists tasks grouped by user (Josh / JB / Zach) and lets
-any viewer manage anyone's list: add for any user, edit text and owner, complete,
-and soft-delete. An admin purge hard-deletes long-soft-deleted rows.
+any viewer manage anyone's list: add for any user, edit text, owner and dates,
+complete, and soft-delete. Lists sort by any column (added date by default). An admin purge hard-deletes long-soft-deleted rows.
 
 The SQLite DB is the single source of truth. This UI never touches the DB file
 directly — all CRUD goes through the server's internal API (see api_client.py),
@@ -12,6 +12,7 @@ unchanged from the Discord-era UI.
 """
 
 import os
+from datetime import date
 
 from flask import (
     Flask, flash, redirect, render_template, request, session, url_for
@@ -21,6 +22,7 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 import config
 import auth
 import api_client as api
+from dates import is_overdue, parse_date, short_date
 
 app = Flask(__name__)
 
@@ -76,6 +78,30 @@ def logout():
     return redirect(url_for("login"))
 
 
+# ── Sorting ───────────────────────────────────────────────────────────────────
+SORT_COLUMNS = {"text": "Task", "added": "Added", "due": "Due"}
+
+
+def _current_sort():
+    """(column, direction). Remembered in the session so it survives add/edit/etc."""
+    if request.args.get("sort") in SORT_COLUMNS:
+        session["sort"] = request.args["sort"]
+        session["dir"] = "desc" if request.args.get("dir") == "desc" else "asc"
+    return session.get("sort", "added"), session.get("dir", "asc")
+
+
+def _sort_tasks(tasks, column, direction):
+    """Input arrives in added order, which breaks ties. No due date sorts last."""
+    reverse = direction == "desc"
+    if column == "text":
+        return sorted(tasks, key=lambda t: t["text"].casefold(), reverse=reverse)
+    if column == "due":
+        dated = [t for t in tasks if t.get("due_date")]
+        undated = [t for t in tasks if not t.get("due_date")]
+        return sorted(dated, key=lambda t: t["due_date"], reverse=reverse) + undated
+    return tasks[::-1] if reverse else tasks
+
+
 # ── Main page ─────────────────────────────────────────────────────────────────
 @app.route("/")
 def index():
@@ -84,7 +110,13 @@ def index():
     except Exception as e:
         return render_template("index.html", groups=None, load_error=str(e),
                                owners=OWNERS, display=DISPLAY), 502
-    return render_template("index.html", groups=data.get("groups", {}),
+    today = data.get("today") or date.today().isoformat()
+    column, direction = _current_sort()
+    groups = {o: _sort_tasks(tasks, column, direction)
+              for o, tasks in data.get("groups", {}).items()}
+    return render_template("index.html", groups=groups, today=today,
+                           columns=SORT_COLUMNS, sort=column, direction=direction,
+                           short_date=short_date, is_overdue=is_overdue,
                            counts=data.get("counts", {}), load_error=None,
                            owners=OWNERS, display=DISPLAY)
 
@@ -94,13 +126,14 @@ def index():
 def add_task():
     owner = config.owner_of(request.form.get("owner", ""))
     text = (request.form.get("text", "") or "").strip()
+    due = request.form.get("due_date", "").strip()
     if not owner:
         flash("Unknown user.", "error")
     elif not text:
         flash("Task text is empty.", "error")
     else:
         try:
-            api.add_task(owner, text)
+            api.add_task(owner, text, due_date=parse_date(due, "due date") if due else None)
             flash(f"Added to {DISPLAY[owner]}: “{text}”", "ok")
         except Exception as e:
             flash(f"Could not add task: {e}", "error")
@@ -119,7 +152,11 @@ def edit_task():
         flash("Task text is empty.", "error")
         return redirect(url_for("index"))
     try:
-        api.edit_task(task_id, text=text, owner=new_owner or None)
+        # A field missing from the form (a tab opened before an upgrade) stays
+        # unchanged; a due date submitted empty is cleared.
+        api.edit_task(task_id, text=text, owner=new_owner or None,
+                      added_date=request.form.get("added_date") or None,
+                      due_date=request.form.get("due_date"))
         flash("Task updated.", "ok")
     except Exception as e:
         flash(f"Could not update task: {e}", "error")

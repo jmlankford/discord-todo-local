@@ -39,35 +39,65 @@
         <h2>{{ display[owner] }} <span class="count">{{ tasks|length }}</span></h2>
 
         {% if tasks %}
-          <ol class="tasks">
+          <table class="tasks">
+            <thead>
+              <tr>
+                {% for key, label in columns.items() %}
+                  {% set active = key == sort %}
+                  <th scope="col" class="col-{{ key }}"
+                      {%- if active %} aria-sort="{{ 'ascending' if direction == 'asc' else 'descending' }}"{% endif %}>
+                    <a href="{{ url_for('index', sort=key, dir='desc' if active and direction == 'asc' else 'asc') }}"
+                       title="Sort by {{ label|lower }}">{{ label }}{% if active %} <span aria-hidden="true">{{ '▲' if direction == 'asc' else '▼' }}</span>{% endif %}</a>
+                  </th>
+                {% endfor %}
+                <th class="col-actions"><span class="sr-only">Actions</span></th>
+              </tr>
+            </thead>
+            <tbody>
             {% for task in tasks %}
-              <li>
-                <span class="task-text">{{ task.text }}</span>
-                <span class="actions">
-                  <form method="post" action="{{ url_for('complete_task') }}" class="inline">
-                    <input type="hidden" name="id" value="{{ task.id }}">
-                    <button type="submit" class="act ok" aria-label="Complete task" title="Complete">✓</button>
-                  </form>
-                  <details class="edit">
-                    <summary class="act" title="Edit" aria-label="Edit task">✎</summary>
-                    <form method="post" action="{{ url_for('edit_task') }}" class="edit-form">
+              {% set overdue = is_overdue(task.due_date, today) %}
+              <tr class="task">
+                <td class="col-text">{{ task.text }}</td>
+                <td class="col-added" title="Added {{ task.added_date }}">{{ short_date(task.added_date, today) }}</td>
+                <td class="col-due{% if overdue %} overdue{% endif %}{% if not task.due_date %} none{% endif %}"
+                    {%- if task.due_date %} title="{{ 'Overdue' if overdue else 'Due' }} {{ task.due_date }}"{% endif %}>{{ short_date(task.due_date, today) }}</td>
+                <td class="col-actions">
+                  <span class="actions">
+                    <form method="post" action="{{ url_for('complete_task') }}" class="inline">
                       <input type="hidden" name="id" value="{{ task.id }}">
-                      <input type="text" name="text" value="{{ task.text }}" maxlength="500" required>
-                      <label>Owner
-                        <select name="owner">{{ owner_options(task.owner) }}</select>
-                      </label>
-                      <button type="submit">Save</button>
+                      <button type="submit" class="act ok" aria-label="Complete task" title="Complete">✓</button>
                     </form>
-                  </details>
-                  <form method="post" action="{{ url_for('delete_task') }}" class="inline"
-                        onsubmit="return confirm('Delete this task?\n\n{{ task.text|e }}');">
+                    <button type="button" class="act" title="Edit" aria-label="Edit task" aria-expanded="false"
+                            aria-controls="edit-{{ task.id }}" onclick="toggleEdit(this)">✎</button>
+                    <form method="post" action="{{ url_for('delete_task') }}" class="inline"
+                          onsubmit='return confirm({{ ("Delete this task?\n\n" ~ task.text)|tojson }});'>
+                      <input type="hidden" name="id" value="{{ task.id }}">
+                      <button type="submit" class="act del" aria-label="Delete task" title="Delete">✕</button>
+                    </form>
+                  </span>
+                </td>
+              </tr>
+              <tr class="edit-row" id="edit-{{ task.id }}" hidden>
+                <td colspan="4">
+                  <form method="post" action="{{ url_for('edit_task') }}" class="edit-form">
                     <input type="hidden" name="id" value="{{ task.id }}">
-                    <button type="submit" class="act del" aria-label="Delete task" title="Delete">✕</button>
+                    <input type="text" name="text" value="{{ task.text }}" aria-label="Task" maxlength="500" required>
+                    <label>Owner
+                      <select name="owner">{{ owner_options(task.owner) }}</select>
+                    </label>
+                    <label>Added
+                      <input type="date" name="added_date" value="{{ task.added_date or '' }}" max="9999-12-31" required>
+                    </label>
+                    <label>Due
+                      <input type="date" name="due_date" value="{{ task.due_date or '' }}" max="9999-12-31">
+                    </label>
+                    <button type="submit">Save</button>
                   </form>
-                </span>
-              </li>
+                </td>
+              </tr>
             {% endfor %}
-          </ol>
+            </tbody>
+          </table>
         {% else %}
           <p class="empty">No tasks. 🎉</p>
         {% endif %}
@@ -76,6 +106,9 @@
           <input type="hidden" name="owner" value="{{ owner }}">
           <input type="text" name="text" placeholder="Add a task for {{ display[owner] }}…"
                  aria-label="New task for {{ display[owner] }}" maxlength="500" required>
+          <label>Due <span class="optional">(optional)</span>
+            <input type="date" name="due_date" max="9999-12-31">
+          </label>
           <button type="submit">Add</button>
         </form>
       </section>
@@ -95,7 +128,16 @@
   </main>
 
   <footer class="foot">
-    The database is the source of truth. Numbering matches the daily digest.
+    The database is the source of truth. The text message lists tasks oldest added first,
+    however this page is sorted.
   </footer>
+
+  <script>
+    function toggleEdit(button) {
+      var row = document.getElementById(button.getAttribute("aria-controls"));
+      row.hidden = !row.hidden;
+      button.setAttribute("aria-expanded", String(!row.hidden));
+    }
+  </script>
 </body>
 </html>

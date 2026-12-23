@@ -42,19 +42,24 @@ def list_tasks(status="open"):
     return _check(r)
 
 
-def add_task(owner, text):
+def add_task(owner, text, due_date=None):
     r = requests.post(_url("/api/tasks"),
-                      json={"owner": owner, "text": text, "source": "web"},
+                      json={"owner": owner, "text": text, "due_date": due_date, "source": "web"},
                       headers=_headers(), timeout=_TIMEOUT)
     return _check(r)
 
 
-def edit_task(task_id, text=None, owner=None):
+def edit_task(task_id, text=None, owner=None, added_date=None, due_date=None):
+    """None leaves a field unchanged; due_date="" clears the due date."""
     payload = {}
     if text is not None:
         payload["text"] = text
     if owner is not None:
         payload["owner"] = owner
+    if added_date is not None:
+        payload["added_date"] = added_date
+    if due_date is not None:
+        payload["due_date"] = due_date
     r = requests.post(_url(f"/api/tasks/{int(task_id)}/edit"),
                       json=payload, headers=_headers(), timeout=_TIMEOUT)
     return _check(r)

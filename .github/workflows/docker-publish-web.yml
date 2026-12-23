@@ -5,10 +5,8 @@ on:
     branches: [main]
     paths:
       - "web/**"
-      - "server/discord_api.py"
-      - "server/taskbot.py"
       - "server/config.py"
-      - "server/state.py"
+      - "server/dates.py"
       - ".github/workflows/docker-publish-web.yml"
   workflow_dispatch:   # lets you build from any branch (Actions tab → Run workflow)
 

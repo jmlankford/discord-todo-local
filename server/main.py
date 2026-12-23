@@ -57,12 +57,12 @@ def _run_digest_safely(only_user=None):
     """Run the digest where an exception can't vanish from a detached thread."""
     try:
         digest.run_digest(only_user)
-    except Exception:
-        app.logger.exception("[digest] run_digest crashed")
+    except Exception as e:
+        app.logger.exception("[digest] run_digest failed")
         try:
             from messaging import alert_josh
-            alert_josh("⚠️ TaskBot: the daily digest CRASHED before completing. "
-                       "Check the container logs.")
+            alert_josh(f"⚠️ TaskBot: the daily digest had a problem ({type(e).__name__}: "
+                       f"{str(e)[:200]}). Check the container logs.")
         except Exception:
             app.logger.exception("[digest] could not send crash alert")
 
@@ -141,9 +141,10 @@ def route_voice():
 
 
 @app.route("/voice/bridge", methods=["POST"])
+@app.route("/voice/bridge/<call_sid>", methods=["POST"])
 @validate_twilio
-def route_voice_bridge():
-    return (voice.handle_bridge(request.form), 200, {"Content-Type": "text/xml"})
+def route_voice_bridge(call_sid=""):
+    return (voice.handle_bridge(request.form, call_sid), 200, {"Content-Type": "text/xml"})
 
 
 @app.route("/voice/voicemail", methods=["POST"])

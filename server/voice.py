@@ -20,11 +20,18 @@ from twilio.twiml.messaging_response import MessagingResponse
 
 import config
 import messaging
+from reply import NUMBERS_ONLY
 from sms import get_provider
 
 WAVE_MFA_PATTERN = re.compile(
     r"(?:Wave|verification|code|confirm)[:\s]+(\d{6})", re.IGNORECASE
 )
+
+
+def _room_for(call_sid: str) -> str:
+    """One conference per inbound call, so simultaneous callers never share a room."""
+    safe = re.sub(r"[^A-Za-z0-9]", "", call_sid or "")
+    return f"BloomAndRoseBridge-{safe}" if safe else "BloomAndRoseBridge"
 
 
 # ── Inbound call handler (/voice) ─────────────────────────────────────────────
@@ -33,7 +40,7 @@ def handle_inbound_call(form: dict) -> str:
     """
     Inbound call to the Bloom & Rose number:
       1. Text ALERT_RECIPIENTS the caller info.
-      2. Dial FORWARD_NUMBER into the BloomAndRoseBridge conference.
+      2. Dial FORWARD_NUMBER into a conference room unique to this call.
       3. Put the inbound caller into the same conference.
     """
     from_number = form.get("From", "Unknown")
@@ -57,7 +64,10 @@ def handle_inbound_call(form: dict) -> str:
 
     threading.Thread(target=_send_alerts, daemon=True).start()
 
-    bridge_url = f"{config.BASE_URL}/voice/bridge"
+    # The call id travels in the path, not a query string: webhook signature
+    # validation rebuilds the URL from the path alone.
+    call_sid = re.sub(r"[^A-Za-z0-9]", "", form.get("CallSid", ""))
+    bridge_url = f"{config.BASE_URL}/voice/bridge" + (f"/{call_sid}" if call_sid else "")
 
     def _dial_forward():
         try:
@@ -71,7 +81,7 @@ def handle_inbound_call(form: dict) -> str:
     resp.say("Connecting your call to Bloom and Rose.", voice="alice")
     dial = Dial()
     dial.conference(
-        "BloomAndRoseBridge",
+        _room_for(call_sid),
         start_conference_on_enter=True,
         end_conference_on_exit=True,
         wait_url="https://twimlets.com/holdmusic?Bucket=com.twilio.music.classical",
@@ -80,13 +90,13 @@ def handle_inbound_call(form: dict) -> str:
     return str(resp)
 
 
-# ── Conference bridge TwiML (/voice/bridge) ───────────────────────────────────
+# ── Conference bridge TwiML (/voice/bridge/<call_sid>) ────────────────────────
 
-def handle_bridge(form: dict) -> str:
+def handle_bridge(form: dict, call_sid: str = "") -> str:
     resp = VoiceResponse()
     dial = Dial()
     dial.conference(
-        "BloomAndRoseBridge",
+        _room_for(call_sid),
         start_conference_on_enter=True,
         end_conference_on_exit=True,
     )
@@ -154,7 +164,7 @@ def handle_inbound_sms(form: dict, task_reply_fn) -> str:
         return str(resp)
 
     is_task_user  = from_number in config.PHONE_TO_USER
-    is_task_reply = bool(re.match(r"^\d+(\s+\d+)*$", body))
+    is_task_reply = bool(NUMBERS_ONLY.fullmatch(body))
 
     if is_task_user and is_task_reply:
         # reply.handle_reply handles its own (gated) outbound confirmation.

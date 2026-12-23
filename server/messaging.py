@@ -18,6 +18,7 @@ Both chunk long bodies at newline boundaries (Twilio ~1600 char hard limit).
 import logging
 
 import config
+from dates import is_overdue, short_date
 from sms import get_provider
 
 log = logging.getLogger("taskbot.messaging")
@@ -82,12 +83,23 @@ def alert_josh(message: str) -> None:
         log.exception("[alert] failed to send alert SMS to Josh")
 
 
-def format_task_list(username: str, task_texts: list) -> str:
-    """Numbered task list for the SMS digest / reply confirmation."""
-    if not task_texts:
+def _due_suffix(due: str, today: str) -> str:
+    if not due:
+        return ""
+    label = "OVERDUE" if is_overdue(due, today) else "due"
+    return f" ({label} {short_date(due, today)})"
+
+
+def format_task_list(username: str, items: list, today: str) -> str:
+    """
+    Numbered task list for the SMS digest / reply confirmation.
+    items = [(number, task), ...]; numbers must match the digest snapshot.
+    A task with a due date gets it appended; the added date is never texted.
+    """
+    if not items:
         return f"Hi {username}! You have no tasks right now — great work! 🎉"
     lines = [f"📋 {username}'s Tasks:"]
-    for i, text in enumerate(task_texts, 1):
-        lines.append(f"{i}. {text}")
+    for number, task in items:
+        lines.append(f"{number}. {task['text']}{_due_suffix(task['due_date'], today)}")
     lines.append("\nReply with a number to mark a task complete.")
     return "\n".join(lines)
