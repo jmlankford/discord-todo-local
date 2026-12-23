@@ -8,9 +8,10 @@ the same app as the public Twilio webhooks (switchboard.thebloomandrose.com), so
 they must not be open.
 
 Routes (all POST unless noted), JSON responses:
-  GET  /api/tasks?status=open|done|deleted|all   -> {"groups": {owner: [task...]}, "counts": {...}}
-  POST /api/tasks            {owner, text, source?, created_by?} -> {"id": n}
-  POST /api/tasks/<id>/edit  {text?, owner?}                     -> {"ok": bool}
+  GET  /api/tasks?status=open|done|deleted|all   -> {"groups": {owner: [task...]}, "counts": {...}, "today": date}
+  POST /api/tasks            {owner, text, due_date?, source?, created_by?} -> {"id": n}
+  POST /api/tasks/<id>/edit  {text?, owner?, added_date?, due_date?} -> {"ok": bool}
+       (dates are YYYY-MM-DD; an empty due_date clears it)
   POST /api/tasks/<id>/complete                                  -> {"ok": bool}
   POST /api/tasks/<id>/delete                                    -> {"ok": bool}  (soft)
   POST /api/tasks/purge      {days?}                             -> {"purged": n}
@@ -56,7 +57,7 @@ def list_tasks():
         return jsonify({"error": "bad status"}), 400
     groups = db.list_grouped(status=status)
     counts = {o: len(v) for o, v in groups.items()}
-    return jsonify({"groups": groups, "counts": counts}), 200
+    return jsonify({"groups": groups, "counts": counts, "today": db.today_et()}), 200
 
 
 @bp.post("/tasks")
@@ -69,6 +70,7 @@ def create_task():
             text=p.get("text", ""),
             source=p.get("source", "web"),
             created_by=p.get("created_by"),
+            due_date=p.get("due_date"),
         )
     except ValueError as e:
         return jsonify({"error": str(e)}), 400
@@ -79,12 +81,13 @@ def create_task():
 @require_key
 def edit_task(task_id):
     p = _payload()
-    text = p.get("text")
-    owner = p.get("owner")
-    if text is None and owner is None:
+    fields = {k: p[k] for k in ("text", "owner", "added_date") if p.get(k) is not None}
+    if "due_date" in p:
+        fields["due_date"] = p["due_date"]      # null or "" clears it
+    if not fields:
         return jsonify({"error": "nothing to update"}), 400
     try:
-        ok = db.edit_task(task_id, text=text, owner=owner)
+        ok = db.edit_task(task_id, **fields)
     except ValueError as e:
         return jsonify({"error": str(e)}), 400
     return jsonify({"ok": ok}), (200 if ok else 404)

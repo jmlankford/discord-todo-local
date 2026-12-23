@@ -1,5 +1,5 @@
 # Build context is the REPO ROOT (see .github workflow) so we can package the
-# shared config module from ./server. One source of truth, no fork.
+# shared modules from ./server. One source of truth, no fork.
 FROM python:3.11-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1
@@ -11,8 +11,8 @@ WORKDIR /app
 COPY web/requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Shared config (owners, API url/key) — copied verbatim from ./server.
-COPY server/config.py ./
+# Shared config (owners, API url/key) and date helpers, copied verbatim from ./server.
+COPY server/config.py server/dates.py ./
 
 # Web-specific code
 COPY web/app.py web/auth.py web/api_client.py ./

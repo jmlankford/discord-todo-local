@@ -42,10 +42,16 @@ The server is the **only** DB writer; the web UI never opens the DB file
 ## Data model (`/data/tasks.db`)
 
 `tasks(id, owner[josh|jb|zach], text, status[open|done|deleted], source[web|sms|import],
-created_by, created_at, updated_at, completed_at, deleted_at)` — soft delete only;
+created_by, created_at, updated_at, completed_at, deleted_at, added_date, due_date)`. Soft delete only;
 the admin purge hard-deletes rows deleted >30 days ago. `digest_item(owner, position,
 task_id, sent_at)` snapshots the SMS numbering so a texted-back number resolves to the
 exact task.
+
+`added_date` and `due_date` are Eastern calendar dates (`YYYY-MM-DD`). `added_date`
+defaults to the day a task is created and is editable; `due_date` is optional.
+`created_at` stays the untouched insert time. An older DB gains both columns
+automatically at server start, with `added_date` filled from `created_at`. The digest
+appends only the due date: `(due 12/28)` or `(OVERDUE 12/20)`.
 
 ---
 
@@ -83,7 +89,7 @@ Digest / SMS / voice: `POST /send` (`?user=`), `POST /trigger`, `POST /reply`,
 
 ```
 server/   main.py · tasks_api.py · db.py · digest.py · reply.py · messaging.py
-          sms/{provider,twilio_provider}.py · voice.py · config.py · Dockerfile
+          sms/{provider,twilio_provider}.py · voice.py · config.py · dates.py · Dockerfile
 web/      app.py · api_client.py · auth.py · templates/ · static/ · test_app.py · Dockerfile
 scripts/  import_from_discord.py (one-shot Phase-2 import) · backup_db.sh (nightly SQLite backup)
 docker-compose.yml   legacy/ (old desktop client)
@@ -93,7 +99,7 @@ docker-compose.yml   legacy/ (old desktop client)
 
 Push to `main` → GitHub Actions build & push both images to GHCR → pin the new
 digests in Portainer stack 217 and redeploy. Web UI deploy details in
-[`web/DEPLOY.md`](web/DEPLOY.md). Self-tests: `python web/test_app.py` (63 checks,
+[`web/DEPLOY.md`](web/DEPLOY.md). Self-tests: `python web/test_app.py` (87 checks,
 no live Twilio/LAN needed).
 
 ## Backups

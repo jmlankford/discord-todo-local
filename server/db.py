@@ -8,6 +8,9 @@ handlers, the APScheduler job, reply threads — never collide on one connection
 
 Soft delete: status='deleted' + deleted_at; the row is never dropped except by
 the explicit admin purge (hard-deletes status='deleted' older than N days).
+
+Dates: added_date and due_date are Eastern calendar dates (YYYY-MM-DD) that
+people see and edit. created_at stays the untouched UTC insert time.
 """
 
 import os
@@ -15,7 +18,13 @@ import sqlite3
 import threading
 from datetime import datetime, timedelta, timezone
 
+import pytz
+
 import config
+from dates import parse_date
+
+ET = pytz.timezone("America/New_York")
+_UNSET = object()   # "field not supplied", as opposed to None = "clear it"
 
 OWNERS = config.OWNERS
 _init_lock = threading.Lock()
@@ -33,7 +42,9 @@ CREATE TABLE IF NOT EXISTS tasks (
     created_at   TEXT NOT NULL,
     updated_at   TEXT NOT NULL,
     completed_at TEXT,
-    deleted_at   TEXT
+    deleted_at   TEXT,
+    added_date   TEXT,
+    due_date     TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_tasks_owner_status ON tasks(owner, status);
 
@@ -49,6 +60,35 @@ CREATE TABLE IF NOT EXISTS digest_item (
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+def today_et() -> str:
+    """Today's Eastern calendar date (an 11 PM add must not be dated tomorrow)."""
+    return datetime.now(ET).date().isoformat()
+
+
+def _et_date(utc_iso: str) -> str:
+    moment = datetime.fromisoformat(utc_iso)
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=timezone.utc)
+    return moment.astimezone(ET).date().isoformat()
+
+
+def _migrate(conn: sqlite3.Connection) -> None:
+    """
+    v2: add added_date/due_date to an existing DB and fill added_date from
+    created_at. Both columns are nullable, so the previous image still runs
+    against a migrated DB; rows it adds are filled in on the next start.
+    """
+    conn.execute("BEGIN IMMEDIATE")
+    columns = {r["name"] for r in conn.execute("PRAGMA table_info(tasks)")}
+    for name in ("added_date", "due_date"):
+        if name not in columns:
+            conn.execute(f"ALTER TABLE tasks ADD COLUMN {name} TEXT")
+    for r in conn.execute("SELECT id, created_at FROM tasks WHERE added_date IS NULL").fetchall():
+        conn.execute("UPDATE tasks SET added_date=? WHERE id=?", (_et_date(r["created_at"]), r["id"]))
+    conn.execute("PRAGMA user_version=2")
+    conn.commit()
 
 
 def _connect() -> sqlite3.Connection:
@@ -68,9 +108,7 @@ def init_db() -> None:
         try:
             conn.execute("PRAGMA journal_mode=WAL;")
             conn.executescript(SCHEMA)
-            if conn.execute("PRAGMA user_version").fetchone()[0] == 0:
-                conn.execute("PRAGMA user_version=1;")
-            conn.commit()
+            _migrate(conn)
         finally:
             conn.close()
         _initialized = True
@@ -90,7 +128,7 @@ def _row_to_dict(r: sqlite3.Row) -> dict:
 
 
 def list_tasks(owner: str = None, status: str = "open") -> list:
-    """Tasks filtered by owner/status, ordered oldest-first (stable digest order)."""
+    """Tasks filtered by owner/status, ordered oldest added date first (the digest order)."""
     q = "SELECT * FROM tasks WHERE 1=1"
     args = []
     if owner:
@@ -99,7 +137,7 @@ def list_tasks(owner: str = None, status: str = "open") -> list:
     if status and status != "all":
         q += " AND status=?"
         args.append(status)
-    q += " ORDER BY created_at, id"
+    q += " ORDER BY added_date, created_at, id"
     conn = _connect()
     try:
         return [_row_to_dict(r) for r in conn.execute(q, args).fetchall()]
@@ -126,20 +164,22 @@ def get_task(task_id: int) -> dict:
 
 # ── Writes ──────────────────────────────────────────────────────────────────
 
-def add_task(owner: str, text: str, source: str = "web", created_by: str = None) -> int:
+def add_task(owner: str, text: str, source: str = "web", created_by: str = None,
+             due_date: str = None) -> int:
     owner = _valid_owner(owner)
     text = (text or "").strip()
     if not text:
         raise ValueError("task text is empty")
     if source not in ("web", "sms", "import"):
         raise ValueError(f"invalid source: {source!r}")
+    due_date = parse_date(due_date, "due date") if due_date else None
     now = _now()
     conn = _connect()
     try:
         cur = conn.execute(
-            "INSERT INTO tasks (owner,text,status,source,created_by,created_at,updated_at) "
-            "VALUES (?,?,?,?,?,?,?)",
-            (owner, text, "open", source, created_by or source, now, now),
+            "INSERT INTO tasks (owner,text,status,source,created_by,created_at,updated_at,"
+            "added_date,due_date) VALUES (?,?,?,?,?,?,?,?,?)",
+            (owner, text, "open", source, created_by or source, now, now, today_et(), due_date),
         )
         conn.commit()
         return cur.lastrowid
@@ -147,7 +187,9 @@ def add_task(owner: str, text: str, source: str = "web", created_by: str = None)
         conn.close()
 
 
-def edit_task(task_id: int, text: str = None, owner: str = None) -> bool:
+def edit_task(task_id: int, text: str = None, owner: str = None,
+              added_date: str = None, due_date=_UNSET) -> bool:
+    """Update only the fields supplied. due_date=None or "" clears the due date."""
     sets, args = [], []
     if text is not None:
         text = text.strip()
@@ -158,6 +200,12 @@ def edit_task(task_id: int, text: str = None, owner: str = None) -> bool:
     if owner is not None:
         sets.append("owner=?")
         args.append(_valid_owner(owner))
+    if added_date is not None:
+        sets.append("added_date=?")
+        args.append(parse_date(added_date, "added date"))
+    if due_date is not _UNSET:
+        sets.append("due_date=?")
+        args.append(parse_date(due_date, "due date") if due_date else None)
     if not sets:
         return False
     sets.append("updated_at=?")

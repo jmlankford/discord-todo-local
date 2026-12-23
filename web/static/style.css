@@ -42,13 +42,19 @@ main { max-width: 680px; margin: 0 auto; padding: 12px 14px 40px; }
 .card h2 { margin: 0 0 10px; font-size: 1.1rem; }
 
 /* ── Task list ── */
-ol.tasks { margin: 0 0 12px; padding-left: 1.6em; }
-ol.tasks li {
-  display: flex; align-items: flex-start; gap: 8px;
-  padding: 7px 0; border-bottom: 1px solid var(--border);
-}
-ol.tasks li:last-child { border-bottom: none; }
-.task-text { flex: 1; word-break: break-word; }
+table.tasks { width: 100%; border-collapse: collapse; margin: 0 0 12px; }
+.tasks th { text-align: left; font-size: .82rem; font-weight: 600; padding: 0 8px 6px 0; }
+.tasks th a { color: var(--muted); text-decoration: none; white-space: nowrap; }
+.tasks th a:hover, .tasks th[aria-sort] a { color: var(--text); }
+.tasks td { padding: 6px 8px 6px 0; vertical-align: middle; }
+.tasks tr.task { border-top: 1px solid var(--border); }
+.col-text { word-break: break-word; }
+.col-added, .col-due { white-space: nowrap; font-variant-numeric: tabular-nums; }
+td.col-added, td.col-due { color: var(--muted); font-size: .92rem; }
+th.col-added, th.col-due { width: 4.6em; }
+td.col-due.overdue { color: #ff8a8c; font-weight: 600; }
+.tasks .col-actions { width: 1%; padding-right: 0; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .empty { color: var(--muted); margin: 4px 0 12px; }
 
 /* ── Buttons ── */
@@ -69,9 +75,10 @@ button:active { background: var(--accent-press); }
 .delete-form { margin: 0; }
 
 /* ── Forms ── */
-.add-form { display: flex; gap: 8px; margin: 4px 0 0; }
-.add-form input[type=text] { flex: 1; }
-input[type=text], input[type=password] {
+.add-form { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 0; justify-content: flex-end; }
+.add-form input[type=text] { flex: 1 1 100%; }
+.optional { font-size: .82rem; }
+input[type=text], input[type=password], input[type=date] {
   font: inherit; color: var(--text); background: var(--card-2);
   border: 1px solid var(--border); border-radius: 10px;
   padding: 10px 12px; min-height: 42px; width: 100%;
@@ -98,8 +105,22 @@ input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 .login-card .sub { color: var(--muted); margin: 0 0 16px; font-size: .95rem; }
 .login-card form { display: flex; flex-direction: column; gap: 10px; }
 
-@media (min-width: 520px) {
-  ol.tasks li { padding: 6px 0; }
+/* Phones: the task on its own line, dates and buttons under it. */
+@media (max-width: 519px) {
+  .tasks, .tasks tbody { display: block; }
+  .tasks thead { display: block; }
+  .tasks thead tr { display: flex; gap: 18px; }
+  .tasks thead th { width: auto; }
+  .tasks thead th.col-actions { display: none; }
+  .tasks tr.task { display: grid; grid-template-columns: auto auto 1fr; align-items: center; padding: 6px 0; }
+  .tasks tr.task td { padding: 2px 10px 2px 0; }
+  .tasks tr.task td.col-text { grid-column: 1 / -1; padding-right: 0; }
+  .tasks tr.task td.col-actions { grid-column: 3; width: auto; padding-right: 0; justify-self: end; }
+  td.col-added::before { content: "Added "; }
+  td.col-due::before { content: "Due "; }
+  td.col-due.overdue::before { content: "Late "; }
+  td.col-due.none::before { content: none; }
+  .tasks tr.edit-row:not([hidden]), .tasks tr.edit-row td { display: block; padding-right: 0; }
 }
 
 /* ── v2: counts, per-task actions, inline edit, admin ── */
@@ -121,17 +142,15 @@ input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 .act.del { color: var(--danger); }
 .act.del:active { background: rgba(237,66,69,.15); }
 
-details.edit { display: inline; }
-details.edit > summary { list-style: none; cursor: pointer; display: inline-block; }
-details.edit > summary::-webkit-details-marker { display: none; }
 .edit-form {
   display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
-  margin: 8px 0 2px; width: 100%;
+  margin: 2px 0 6px; width: 100%;
   background: var(--card-2); border: 1px solid var(--border);
   border-radius: 10px; padding: 10px;
 }
 .edit-form input[type=text] { flex: 1 1 100%; }
-.edit-form label { color: var(--muted); font-size: .9rem; display: flex; align-items: center; gap: 6px; }
+input[type=date] { width: auto; color-scheme: dark; }
+.add-form label, .edit-form label { color: var(--muted); font-size: .9rem; display: flex; align-items: center; gap: 6px; }
 select {
   font: inherit; color: var(--text); background: var(--card);
   border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; min-height: 42px;

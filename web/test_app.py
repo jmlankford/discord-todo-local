@@ -381,21 +381,25 @@ def _stub_web_api():
         for r in store["rows"]:
             if status == "all" or r["status"] == status:
                 groups[r["owner"]].append(r)
-        return {"groups": groups, "counts": {o: len(v) for o, v in groups.items()}}
+        return {"groups": groups, "counts": {o: len(v) for o, v in groups.items()},
+                "today": "2026-12-23"}
 
-    def _add(owner, text):
+    def _add(owner, text, due_date=None):
         store["seq"][0] += 1
         store["rows"].append({"id": store["seq"][0], "owner": config.owner_of(owner),
-                              "text": text, "status": "open"})
+                              "text": text, "status": "open",
+                              "added_date": "2026-12-01", "due_date": due_date})
         return {"id": store["seq"][0]}
 
     def _find(tid): return next((r for r in store["rows"] if r["id"] == int(tid)), None)
 
-    def _edit(tid, text=None, owner=None):
+    def _edit(tid, text=None, owner=None, added_date=None, due_date=None):
         r = _find(tid)
         if not r: return {"ok": False}
         if text is not None: r["text"] = text
         if owner: r["owner"] = config.owner_of(owner)
+        if added_date: r["added_date"] = added_date
+        if due_date is not None: r["due_date"] = due_date or None
         return {"ok": True}
 
     def _complete(tid):
@@ -452,6 +456,95 @@ def test_web_routes():
           c.post("/add", data={"owner": "nobody", "text": "x"}, follow_redirects=True).status_code == 200)
 
 
+def test_migration():
+    print("\n[db: a v1 database gains the date columns]")
+    import sqlite3
+    path, original = os.path.join(_TMP, "v1.db"), config.DB_PATH
+    conn = sqlite3.connect(path)
+    conn.executescript("""
+        CREATE TABLE tasks (id INTEGER PRIMARY KEY AUTOINCREMENT, owner TEXT NOT NULL,
+            text TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'open', source TEXT NOT NULL,
+            created_by TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+            completed_at TEXT, deleted_at TEXT);
+        INSERT INTO tasks (owner,text,source,created_at,updated_at) VALUES
+            ('josh','late night','web','2026-10-23T01:30:00.123456+00:00','x'),
+            ('jb','import','import','2026-10-22T15:00:00+00:00','x');
+        PRAGMA user_version=1;""")
+    conn.close()
+    try:
+        config.DB_PATH = path
+        db.init_db()
+        late = db.list_tasks(owner="josh")[0]
+        check("added date is the Eastern day, not the UTC day", late["added_date"] == "2026-10-22")
+        check("created_at untouched, due date empty",
+              late["created_at"] == "2026-10-23T01:30:00.123456+00:00" and late["due_date"] is None)
+        db.edit_task(late["id"], added_date="2026-01-02")
+        db.init_db()
+        check("restarting keeps an edited added date", db.get_task(late["id"])["added_date"] == "2026-01-02")
+    finally:
+        config.DB_PATH = original
+
+
+def test_dates():
+    print("\n[dates: stored, edited, cleared, validated through the API]")
+    _reset_db()
+    c = main.app.test_client()
+    h = {"X-Internal-Key": "test-internal-key"}
+    post = lambda path, body: c.post("/api/tasks" + path, json=body, headers=h)
+    a = post("", {"owner": "josh", "text": "a", "due_date": "2026-12-28"}).get_json()["id"]
+    b = post("", {"owner": "josh", "text": "b", "due_date": None}).get_json()["id"]
+    check("added date defaults to today", db.get_task(a)["added_date"] == db.today_et())
+    check("due date stored, optional", (db.get_task(a)["due_date"], db.get_task(b)["due_date"]) == ("2026-12-28", None))
+    post(f"/{a}/edit", {"text": "a2"})
+    check("editing text leaves dates alone", db.get_task(a)["due_date"] == "2026-12-28")
+    post(f"/{b}/edit", {"added_date": "2020-01-01"})
+    check("added date editable and drives default order", [t["id"] for t in db.list_tasks("josh")] == [b, a])
+    post(f"/{a}/edit", {"due_date": ""})
+    check("empty due date clears it", db.get_task(a)["due_date"] is None)
+    check("bad dates rejected", all(
+        post(f"/{a}/edit", {f: v}).status_code == 400
+        for f, v in (("due_date", "2026-02-30"), ("due_date", "12/28"), ("added_date", ""))))
+
+
+def test_due_date_in_sms():
+    print("\n[sms: due date appended, added date never]")
+    today = "2026-12-23"
+    def line(due): return messaging.format_task_list(
+        "Josh", [(1, {"text": "x", "due_date": due, "added_date": "2026-11-05"})], today).split("\n")[1]
+    check("future", line("2026-12-28") == "1. x (due 12/28)")
+    check("today is not overdue", line(today) == "1. x (due 12/23)")
+    check("past", line("2026-12-20") == "1. x (OVERDUE 12/20)")
+    check("another year is spelled out", line("2027-01-05") == "1. x (due 1/5/27)")
+    check("none", line(None) == "1. x")
+
+
+def test_web_dates_and_sort():
+    print("\n[web: dates and sorting]")
+    store = _stub_web_api()
+    c = _authed()
+    for text, due in (("banana", ""), ("Cherry", "2026-12-20"), ("apple", "2026-12-28")):
+        c.post("/add", data={"owner": "josh", "text": text, "due_date": due})
+    def order(query=""):
+        html = c.get("/" + query).get_data(as_text=True)
+        return sorted(("banana", "Cherry", "apple"), key=lambda t: html.index(f'col-text">{t}<'))
+    check("default is added order", order() == ["banana", "Cherry", "apple"])
+    check("by due, undated last", order("?sort=due") == ["Cherry", "apple", "banana"])
+    check("by due descending, undated still last", order("?sort=due&dir=desc") == ["apple", "Cherry", "banana"])
+    check("by task, ignoring case", order("?sort=text") == ["apple", "banana", "Cherry"])
+    check("choice is remembered", order() == ["apple", "banana", "Cherry"])
+    check("unknown column ignored", order("?sort=nope") == ["apple", "banana", "Cherry"])
+    check("overdue marked once", c.get("/").get_data(as_text=True).count("col-due overdue") == 1)
+    row = store["rows"][1]
+    c.post("/edit", data={"id": row["id"], "text": "Cherry", "added_date": "2026-11-01", "due_date": ""})
+    check("edit sets added and clears due", (row["added_date"], row["due_date"]) == ("2026-11-01", None))
+    n = len(store["rows"])
+    c.post("/add", data={"owner": "josh", "text": "bad", "due_date": "soon"})
+    check("bad due date adds nothing", len(store["rows"]) == n)
+    c.post("/add", data={"owner": "josh", "text": "don't"})
+    check("delete confirm survives an apostrophe",
+          "don\\u0027t" in c.get("/").get_data(as_text=True))
+
+
 def _find_row(store, tid):
     return next((r for r in store["rows"] if r["id"] == int(tid)), None)
 
@@ -473,7 +566,8 @@ if __name__ == "__main__":
         test_reply_numbers_stay_stable, test_reply_ignores_prose,
         test_digest_one_failure_does_not_block_others,
         test_calls_do_not_share_a_room,
-        test_web_routes,
+        test_migration, test_dates, test_due_date_in_sms,
+        test_web_routes, test_web_dates_and_sort,
     ):
         try:
             _t()

@@ -107,7 +107,8 @@ docker ps --format '{{.Names}}\t{{.Ports}}' | grep taskbot                      
 - [ ] Wrong password rejected; correct admits; session survives a reload
 - [ ] All three lists load (served from `/api/tasks`) — if they error, check that
       `INTERNAL_API_KEY` matches on both services
-- [ ] Add / edit (text + owner) / complete / delete work for each user
+- [ ] Existing tasks show an Added date; sorting by Task / Added / Due works
+- [ ] Add / edit (text, owner, added date, due date) / complete / delete work for each user
 - [ ] Admin → purge removes only tasks deleted >30 days ago
 - [ ] Digest dry run: `curl -X POST http://192.168.1.165:8090/send?user=Josh` then
       `docker logs taskbot` shows the logged (not sent) list while `SMS_ENABLED=false`

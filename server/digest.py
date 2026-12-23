@@ -46,7 +46,7 @@ def run_digest(only_user: str = None) -> None:
             continue
         candidates += 1
 
-        body = format_task_list(username, [(i + 1, t["text"]) for i, t in enumerate(tasks)])
+        body = format_task_list(username, list(enumerate(tasks, 1)), db.today_et())
         try:
             sent = send_task_sms(phone, body)
         except Exception:

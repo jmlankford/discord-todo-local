@@ -75,4 +75,4 @@ def handle_reply(from_number: str, body: str) -> None:
             log.info("[reply] %s completed #%s: %s", username, n, text)
 
     items = db.open_digest_items(owner)
-    send_task_sms(from_number, format_task_list(username, [(pos, t["text"]) for pos, t in items]))
+    send_task_sms(from_number, format_task_list(username, items, db.today_et()))
