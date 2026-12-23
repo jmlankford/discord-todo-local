@@ -93,7 +93,7 @@ docker-compose.yml   legacy/ (old desktop client)
 
 Push to `main` → GitHub Actions build & push both images to GHCR → pin the new
 digests in Portainer stack 217 and redeploy. Web UI deploy details in
-[`web/DEPLOY.md`](web/DEPLOY.md). Self-tests: `python web/test_app.py` (50 checks,
+[`web/DEPLOY.md`](web/DEPLOY.md). Self-tests: `python web/test_app.py` (63 checks,
 no live Twilio/LAN needed).
 
 ## Backups

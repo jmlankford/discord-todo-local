@@ -141,9 +141,10 @@ def route_voice():
 
 
 @app.route("/voice/bridge", methods=["POST"])
+@app.route("/voice/bridge/<call_sid>", methods=["POST"])
 @validate_twilio
-def route_voice_bridge():
-    return (voice.handle_bridge(request.form), 200, {"Content-Type": "text/xml"})
+def route_voice_bridge(call_sid=""):
+    return (voice.handle_bridge(request.form, call_sid), 200, {"Content-Type": "text/xml"})
 
 
 @app.route("/voice/voicemail", methods=["POST"])

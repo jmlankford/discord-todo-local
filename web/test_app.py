@@ -328,6 +328,49 @@ def test_digest_one_failure_does_not_block_others():
     config.SMS_ENABLED = False
 
 
+# ── Switchboard: one conference room per call ─────────────────────────────────
+def test_calls_do_not_share_a_room():
+    print("\n[voice: simultaneous callers get separate rooms]")
+    import re
+    import time
+    import voice
+    from twilio.request_validator import RequestValidator
+    from sms.twilio_provider import TwilioProvider
+
+    class _Calls(TwilioProvider):          # real signature validation, fake calls
+        def __init__(self): super().__init__(); self.placed = []
+        def place_call(self, to, url): self.placed.append(url); return "CA_fake"
+        def send(self, to, body): return "SM_fake"
+
+    fake = _Calls()
+    saved = (config.TWILIO_AUTH, config.BASE_URL, main.get_provider, voice.get_provider)
+    messaging.get_provider = main.get_provider = voice.get_provider = lambda: fake
+    config.TWILIO_AUTH, config.BASE_URL = "test-token", "https://switchboard.example"
+    c = main.app.test_client()
+
+    def signed_post(url, params):
+        sig = RequestValidator("test-token").compute_signature(url, params)
+        return c.post(url[len(config.BASE_URL):], data=params, headers={"X-Twilio-Signature": sig})
+
+    def room(resp): return re.search(r">([^<>]+)</Conference>", resp.get_data(as_text=True)).group(1)
+
+    try:
+        rooms = []
+        for sid in ("CA111", "CA222"):
+            r = signed_post(config.BASE_URL + "/voice", {"CallSid": sid, "From": "+15559999"})
+            rooms.append(room(r))
+            for _ in range(100):           # the forward leg is dialed on a thread
+                if len(fake.placed) == len(rooms): break
+                time.sleep(0.02)
+            leg = signed_post(fake.placed[-1], {"CallSid": "CAoutbound"})
+            check(f"forward leg for {sid} joins that caller's room",
+                  leg.status_code == 200 and room(leg) == rooms[-1])
+        check("two callers get different rooms", rooms[0] != rooms[1])
+        check("unsigned bridge request rejected", c.post("/voice/bridge/CA111").status_code == 403)
+    finally:
+        config.TWILIO_AUTH, config.BASE_URL, main.get_provider, voice.get_provider = saved
+
+
 # ── Web UI (API client stubbed) ───────────────────────────────────────────────
 def _stub_web_api():
     """Replace api_client with an in-memory fake so the web app needs no server."""
@@ -429,6 +472,7 @@ if __name__ == "__main__":
         test_reply_dormant_noop, test_reply_enabled_completes, test_reply_owner_mismatch,
         test_reply_numbers_stay_stable, test_reply_ignores_prose,
         test_digest_one_failure_does_not_block_others,
+        test_calls_do_not_share_a_room,
         test_web_routes,
     ):
         try:
