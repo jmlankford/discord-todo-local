@@ -82,12 +82,15 @@ def alert_josh(message: str) -> None:
         log.exception("[alert] failed to send alert SMS to Josh")
 
 
-def format_task_list(username: str, task_texts: list) -> str:
-    """Numbered task list for the SMS digest / reply confirmation."""
-    if not task_texts:
+def format_task_list(username: str, items: list) -> str:
+    """
+    Numbered task list for the SMS digest / reply confirmation.
+    items = [(number, text), ...]; numbers must match the digest snapshot.
+    """
+    if not items:
         return f"Hi {username}! You have no tasks right now — great work! 🎉"
     lines = [f"📋 {username}'s Tasks:"]
-    for i, text in enumerate(task_texts, 1):
-        lines.append(f"{i}. {text}")
+    for number, text in items:
+        lines.append(f"{number}. {text}")
     lines.append("\nReply with a number to mark a task complete.")
     return "\n".join(lines)

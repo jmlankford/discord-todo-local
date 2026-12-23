@@ -252,6 +252,38 @@ def resolve_digest(owner: str, position: int) -> int:
         conn.close()
 
 
+def open_digest_items(owner: str) -> list:
+    """
+    [(position, task), ...] for every open task the owner has, keeping the
+    numbers from the last digest. Open tasks the digest never listed get the
+    next unused numbers, saved to the snapshot so they can be replied to.
+    Numbers never shift between digests, so any list already texted stays valid.
+    """
+    owner = _valid_owner(owner)
+    tasks = list_tasks(owner=owner, status="open")
+    conn = _connect()
+    try:
+        conn.execute("BEGIN IMMEDIATE")   # two replies at once must not reuse a number
+        rows = conn.execute(
+            "SELECT position, task_id FROM digest_item WHERE owner=?", (owner,)
+        ).fetchall()
+        position = {r["task_id"]: r["position"] for r in rows}
+        last = max(position.values(), default=0)
+        now = _now()
+        for t in tasks:
+            if t["id"] not in position:
+                last += 1
+                position[t["id"]] = last
+                conn.execute(
+                    "INSERT INTO digest_item (owner,position,task_id,sent_at) VALUES (?,?,?,?)",
+                    (owner, last, t["id"], now),
+                )
+        conn.commit()
+    finally:
+        conn.close()
+    return sorted(((position[t["id"]], t) for t in tasks), key=lambda item: item[0])
+
+
 def has_digest(owner: str) -> bool:
     conn = _connect()
     try:

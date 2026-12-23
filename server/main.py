@@ -57,12 +57,12 @@ def _run_digest_safely(only_user=None):
     """Run the digest where an exception can't vanish from a detached thread."""
     try:
         digest.run_digest(only_user)
-    except Exception:
-        app.logger.exception("[digest] run_digest crashed")
+    except Exception as e:
+        app.logger.exception("[digest] run_digest failed")
         try:
             from messaging import alert_josh
-            alert_josh("⚠️ TaskBot: the daily digest CRASHED before completing. "
-                       "Check the container logs.")
+            alert_josh(f"⚠️ TaskBot: the daily digest had a problem ({type(e).__name__}: "
+                       f"{str(e)[:200]}). Check the container logs.")
         except Exception:
             app.logger.exception("[digest] could not send crash alert")
 

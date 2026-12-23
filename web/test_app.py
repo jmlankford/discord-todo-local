@@ -276,6 +276,58 @@ def test_reply_owner_mismatch():
     config.SMS_ENABLED = False
 
 
+def test_reply_numbers_stay_stable():
+    print("\n[reply: numbers never shift between digests]")
+    _reset_db()
+    config.SMS_ENABLED = True
+    fake = _FakeProvider(); messaging.get_provider = lambda: fake
+    a, b, c = (db.add_task("josh", t) for t in ("task A", "task B", "task C"))
+    digest.run_digest(only_user="Josh")
+    reply.handle_reply("+15550001", "1")
+    last = fake.sent[-1][1]
+    check("updated list keeps original numbers", "2. task B" in last and "3. task C" in last)
+    d = db.add_task("josh", "task D")
+    reply.handle_reply("+15550001", "3")
+    check("follow-up reply completes the task shown as #3",
+          db.get_task(c)["status"] == "done" and db.get_task(b)["status"] == "open")
+    check("new task gets the next unused number", "4. task D" in fake.sent[-1][1])
+    reply.handle_reply("+15550001", "1")
+    check("used number rejected, valid numbers listed", "2, 4" in fake.sent[-1][1])
+    reply.handle_reply("+15550001", "2, 4")
+    check("comma-separated reply completes both",
+          db.get_task(b)["status"] == "done" and db.get_task(d)["status"] == "done")
+    config.SMS_ENABLED = False
+
+
+def test_reply_ignores_prose():
+    print("\n[reply: a number inside a sentence completes nothing]")
+    _reset_db()
+    config.SMS_ENABLED = True
+    fake = _FakeProvider(); messaging.get_provider = lambda: fake
+    t = db.add_task("josh", "do thing")
+    digest.run_digest(only_user="Josh")
+    reply.handle_reply("+15550001", "back in 1 hour")
+    check("task still open", db.get_task(t)["status"] == "open")
+    config.SMS_ENABLED = False
+
+
+def test_digest_one_failure_does_not_block_others():
+    print("\n[digest: one failed send does not block the rest]")
+    _reset_db()
+    config.SMS_ENABLED = True
+
+    class _JoshFails(_FakeProvider):
+        def send(self, to, body):
+            if to == "+15550001":
+                raise RuntimeError("undeliverable")
+            return super().send(to, body)
+
+    fake = _JoshFails(); messaging.get_provider = lambda: fake
+    check("failure is still reported", _raises(digest.run_digest))
+    check("JB and Zach still got lists", [to for to, _ in fake.sent] == ["+15550002", "+15550003"])
+    config.SMS_ENABLED = False
+
+
 # ── Web UI (API client stubbed) ───────────────────────────────────────────────
 def _stub_web_api():
     """Replace api_client with an in-memory fake so the web app needs no server."""
@@ -375,6 +427,8 @@ if __name__ == "__main__":
         test_api_key_required, test_api_crud,
         test_digest_disabled_logs_no_send, test_digest_enabled_sends,
         test_reply_dormant_noop, test_reply_enabled_completes, test_reply_owner_mismatch,
+        test_reply_numbers_stay_stable, test_reply_ignores_prose,
+        test_digest_one_failure_does_not_block_others,
         test_web_routes,
     ):
         try:

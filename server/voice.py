@@ -20,6 +20,7 @@ from twilio.twiml.messaging_response import MessagingResponse
 
 import config
 import messaging
+from reply import NUMBERS_ONLY
 from sms import get_provider
 
 WAVE_MFA_PATTERN = re.compile(
@@ -154,7 +155,7 @@ def handle_inbound_sms(form: dict, task_reply_fn) -> str:
         return str(resp)
 
     is_task_user  = from_number in config.PHONE_TO_USER
-    is_task_reply = bool(re.match(r"^\d+(\s+\d+)*$", body))
+    is_task_reply = bool(NUMBERS_ONLY.fullmatch(body))
 
     if is_task_user and is_task_reply:
         # reply.handle_reply handles its own (gated) outbound confirmation.

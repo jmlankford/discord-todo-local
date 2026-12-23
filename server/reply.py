@@ -3,7 +3,8 @@ TaskBot v2 — reply-to-complete, rebuilt against the DB.
 
 A user texts back one or more numbers; each number is resolved via the last
 digest snapshot (digest_item) to a task id, which is marked done. An updated
-list is texted back.
+list is texted back with the SAME numbers, so a follow-up reply is never
+resolved against a different numbering than the one the user is looking at.
 
 Dormancy: when SMS_ENABLED is false the handler PARSES and LOGS what it would do
 but makes no DB change and sends nothing — a clean no-op, so it's ready the day
@@ -13,12 +14,16 @@ not error.)
 """
 
 import logging
+import re
 
 import config
 import db
 from messaging import send_task_sms, format_task_list
 
 log = logging.getLogger("taskbot.reply")
+
+# "3", "2 5 6", "2,5", "2, 5". Shared with the /sms router in voice.py.
+NUMBERS_ONLY = re.compile(r"\s*[0-9]+(?:[\s,]+[0-9]+)*[\s,.]*")
 
 
 def handle_reply(from_number: str, body: str) -> None:
@@ -31,7 +36,9 @@ def handle_reply(from_number: str, body: str) -> None:
         return
     owner = config.owner_of(username)
 
-    nums = [n for n in (body or "").strip().split() if n.isdigit()]
+    # dict.fromkeys drops repeats ("2 2") but keeps the order typed.
+    body = body or ""
+    nums = list(dict.fromkeys(re.findall(r"[0-9]+", body))) if NUMBERS_ONLY.fullmatch(body) else []
     if not nums:
         send_task_sms(from_number, "Reply with number(s) to complete tasks (e.g. '3' or '2 5 6').")
         return
@@ -53,11 +60,9 @@ def handle_reply(from_number: str, body: str) -> None:
             invalid.append(n)
 
     if invalid:
-        open_count = len(db.list_tasks(owner=owner, status="open"))
-        send_task_sms(
-            from_number,
-            f"No task(s) #{', '.join(invalid)}. You have {open_count} task(s) — reply with 1–{open_count}.",
-        )
+        valid = [str(pos) for pos, _ in db.open_digest_items(owner)]
+        hint = f"Open task numbers: {', '.join(valid)}." if valid else "You have no open tasks."
+        send_task_sms(from_number, f"No open task(s) #{', '.join(invalid)}. Nothing was changed. {hint}")
         return
 
     if not config.SMS_ENABLED:
@@ -69,5 +74,5 @@ def handle_reply(from_number: str, body: str) -> None:
         if db.complete_task(tid):
             log.info("[reply] %s completed #%s: %s", username, n, text)
 
-    tasks = db.list_tasks(owner=owner, status="open")
-    send_task_sms(from_number, format_task_list(username, [t["text"] for t in tasks]))
+    items = db.open_digest_items(owner)
+    send_task_sms(from_number, format_task_list(username, [(pos, t["text"]) for pos, t in items]))

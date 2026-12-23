@@ -27,6 +27,7 @@ def run_digest(only_user: str = None) -> None:
 
     candidates = 0
     total_tasks = 0
+    failed = []
 
     for owner in config.OWNERS:
         username = config.USERNAME_BY_OWNER[owner]
@@ -45,9 +46,18 @@ def run_digest(only_user: str = None) -> None:
             continue
         candidates += 1
 
-        body = format_task_list(username, [t["text"] for t in tasks])
-        sent = send_task_sms(phone, body)
+        body = format_task_list(username, [(i + 1, t["text"]) for i, t in enumerate(tasks)])
+        try:
+            sent = send_task_sms(phone, body)
+        except Exception:
+            # One bad number or send must not cost everyone else their list.
+            log.exception("[digest] send to %s failed", username)
+            failed.append(username)
+            continue
         log.info("[digest] %s: %d task(s) — %s",
                  username, len(tasks), "sent" if sent else "logged (SMS disabled)")
 
     log.info("[digest] done. %d recipient(s), %d task(s) total.", candidates, total_tasks)
+    if failed:
+        # Surfaces through main._run_digest_safely, which logs and alerts Josh.
+        raise RuntimeError(f"digest not delivered to: {', '.join(failed)}")
